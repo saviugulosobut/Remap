@@ -1,6 +1,7 @@
 package com.saviu.remap
 
 import android.inputmethodservice.InputMethodService
+import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -21,6 +22,10 @@ class RemapIme : InputMethodService() {
     private var pending: Dead? = null
     private val consumed = HashSet<Int>()
 
+    /** Sem campo de texto = jogo (ex.: Minecraft). */
+    private val inGame: Boolean
+        get() = (currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL) == InputType.TYPE_NULL
+
     override fun onEvaluateInputViewShown(): Boolean {
         super.onEvaluateInputViewShown()
         return false
@@ -40,6 +45,7 @@ class RemapIme : InputMethodService() {
             consumed.add(keyCode)
             return true
         }
+        consumed.remove(keyCode)
         return super.onKeyDown(keyCode, event)
     }
 
@@ -52,12 +58,14 @@ class RemapIme : InputMethodService() {
         if (scan == 0 || KeyEvent.isModifierKey(keyCode)) return false
 
         val prefs = getSharedPreferences("remap", MODE_PRIVATE)
-        prefs.edit().putString("last", "${KeyEvent.keyCodeToString(keyCode)}  keyCode=$keyCode  scanCode=$scan").apply()
-
         val learn = prefs.getString("learn", null)
-        if (learn != null) {
-            prefs.edit().putInt(learn, scan).remove("learn").apply()
-            return true
+        // No jogo nao grava nada a cada tecla, para nao engasgar.
+        if (!inGame) {
+            prefs.edit().putString("last", "${KeyEvent.keyCodeToString(keyCode)}  keyCode=$keyCode  scanCode=$scan").apply()
+            if (learn != null) {
+                prefs.edit().putInt(learn, scan).remove("learn").apply()
+                return true
+            }
         }
 
         if (currentInputConnection == null) return false
@@ -97,7 +105,8 @@ class RemapIme : InputMethodService() {
         }
 
         val mapped = if (altGr) altGrChar(scan) else abnt2Char(scan, shift, event.isCapsLockOn)
-        val text = mapped ?: event.unicodeChar.let { if (it > 0) String(Character.toChars(it)) else null }
+        val original = event.unicodeChar.let { if (it > 0) String(Character.toChars(it)) else null }
+        val text = mapped ?: original
 
         val accent = pending
         if (accent != null) {
@@ -111,24 +120,36 @@ class RemapIme : InputMethodService() {
             } else if (text.length == 1 && text[0] in accent.vowels) {
                 emit(Normalizer.normalize(text + accent.mark, Normalizer.Form.NFC))
             } else {
-                emit(accent.alone + text)
+                emit(accent.alone)
+                // A tecla segue normal (da para segurar, ex.: W para andar).
+                if (mapped == null || mapped == original) return false
+                emit(mapped)
             }
             return true
         }
 
-        if (mapped == null) return false
+        // Se o Android ja produz o caractere certo, nao mexe: a tecla pode ser segurada.
+        if (mapped == null || mapped == original) return false
         emit(mapped)
         return true
     }
 
     private fun emit(text: String) {
         val ic = currentInputConnection ?: return
-        val type = currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL
-        if (type == InputType.TYPE_NULL) {
+        if (inGame) {
             // Jogo sem campo de texto: tenta enviar como teclas (ex.: "/" no Minecraft)
             val events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray())
             if (events != null) {
-                events.forEach { ic.sendKeyEvent(it) }
+                val now = SystemClock.uptimeMillis()
+                events.forEach {
+                    ic.sendKeyEvent(
+                        KeyEvent(
+                            now, now, it.action, it.keyCode, 0, it.metaState,
+                            KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                            KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+                        )
+                    )
+                }
                 return
             }
         }
