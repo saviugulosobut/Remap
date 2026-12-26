@@ -18,6 +18,7 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
 
     private lateinit var status: TextView
     private lateinit var log: TextView
+    private lateinit var barra: SeekBar
     private val prefs by lazy { getSharedPreferences("remap", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,8 +50,9 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
             prefs.edit().remove("acute").remove("tilde").remove("learn").apply()
         })
 
-        val rotulo = TextView(this).apply { text = "Volume extra: +0 dB"; textSize = 18f }
-        val barra = SeekBar(this).apply { max = 15 }
+        val salvo = prefs.getInt("db", 0)
+        val rotulo = TextView(this).apply { text = "Volume extra: +$salvo dB"; textSize = 18f }
+        barra = SeekBar(this).apply { max = 15; progress = salvo }
         barra.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar, valor: Int, usuario: Boolean) {
                 rotulo.text = "Volume extra: +$valor dB"
@@ -65,10 +67,12 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
             volumeExtra(0)
         })
         setContentView(ScrollView(this).apply { addView(layout) })
+        if (salvo > 0) volumeExtra(salvo)
     }
 
     private fun volumeExtra(db: Int) {
-        val intent = Intent(this, BoostService::class.java).putExtra("db", db)
+        prefs.edit().putInt("db", db).apply()
+        val intent = Intent(this, BoostService::class.java)
         if (db == 0) stopService(intent)
         else if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent)
         else startService(intent)
@@ -82,6 +86,7 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
     override fun onResume() {
         super.onResume()
         prefs.registerOnSharedPreferenceChangeListener(this)
+        barra.progress = prefs.getInt("db", 0)
         refresh()
     }
 
