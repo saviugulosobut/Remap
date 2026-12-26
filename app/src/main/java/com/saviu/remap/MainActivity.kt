@@ -3,6 +3,7 @@ package com.saviu.remap
 import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
@@ -10,6 +11,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 
 class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
@@ -46,7 +48,30 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
         layout.addView(button("Restaurar padrão ABNT2") {
             prefs.edit().remove("acute").remove("tilde").remove("learn").apply()
         })
+
+        val rotulo = TextView(this).apply { text = "Volume extra: +0 dB"; textSize = 18f }
+        val barra = SeekBar(this).apply { max = 15 }
+        barra.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, valor: Int, usuario: Boolean) {
+                rotulo.text = "Volume extra: +$valor dB"
+            }
+            override fun onStartTrackingTouch(s: SeekBar) {}
+            override fun onStopTrackingTouch(s: SeekBar) = volumeExtra(s.progress)
+        })
+        layout.addView(rotulo)
+        layout.addView(barra)
+        layout.addView(button("Desligar volume extra") {
+            barra.progress = 0
+            volumeExtra(0)
+        })
         setContentView(ScrollView(this).apply { addView(layout) })
+    }
+
+    private fun volumeExtra(db: Int) {
+        val intent = Intent(this, BoostService::class.java).putExtra("db", db)
+        if (db == 0) stopService(intent)
+        else if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent)
+        else startService(intent)
     }
 
     private fun learn(name: String, test: EditText) {
